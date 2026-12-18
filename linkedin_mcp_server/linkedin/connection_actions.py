@@ -242,21 +242,24 @@ ACTION_SIGNALS_JS = (
   // LOCAL FIX (Dec 17 2026, extends upstream #1619): on modern profile
   // cards whose top card is Follow-primary, the Connect control is a
   // componentkey anchor *inside the portal-mounted More menu*, outside
-  // the action root (verified live: role=menuitem, href to the target
-  // profile, key ConnectButtonstate:invitation:urn:li:member:<id>_connect).
-  // Search document-wide like the vanityName invite anchor above: the
-  // component key pins the control to a Connect invitation and
-  // matchesProfile pins it to the target user, so there is no
-  // false-positive risk from sidebar cards (their anchors point at other
-  // profiles).
+  // the action root. Two variants verified live:
+  //  - Dec 17: href points at the target profile
+  //    (matchesProfile pins it; no sidebar false-positive risk).
+  //  - Dec 18: href is the bare origin (https://www.linkedin.com/), so
+  //    the profile match cannot pin it. There the anchor is accepted
+  //    only when it sits inside a [role='menu']: the sole open menu at
+  //    reread time is the target profile's own More menu (this probe
+  //    runs right after _open_more_menu), and sidebar Connect buttons
+  //    never render inside a menu role.
+  // The component key itself pins the control to a Connect invitation:
+  // ConnectButtonstate:invitation:urn:li:member:<id>_connect.
   if (!hasInvite) {
     for (const a of document.querySelectorAll('a[href][componentkey]')) {
-      if (!matchesProfile(a, username)) continue;
       const key = a.getAttribute('componentkey') || '';
-      if (
-        /^ConnectButtonstate:invitation:urn:li:member:\d+_connect$/.test(key) &&
-        a.getAttribute('aria-disabled') !== 'true'
-      ) {
+      if (!/^ConnectButtonstate:invitation:urn:li:member:\d+_connect$/.test(key))
+        continue;
+      if (a.getAttribute('aria-disabled') === 'true') continue;
+      if (matchesProfile(a, username) || a.closest("[role='menu']")) {
         hasInvite = true;
         break;
       }
@@ -551,10 +554,20 @@ class ConnectionActions:
         if not clicked:
             return False
         try:
-            await self._session.page.wait_for_selector("[role='menu']", timeout=3000)
+            # LOCAL FIX (Dec 18 2026): wait for the menu to be ATTACHED, not
+            # visible. The newest SDUI dropdown renders its [role='menu']
+            # nodes in a way Playwright's visibility check rejects within
+            # the wait window (verified live: the default 'visible' wait
+            # timed out while querySelectorAll already saw 3 menus and the
+            # Connect menuitem). Attachment is all the caller needs — the
+            # menu is only *read* by the signals reread; the send itself
+            # goes through the custom-invite deeplink, never a menu click.
+            await self._session.page.wait_for_selector(
+                "[role='menu']", state="attached", timeout=3000
+            )
             return True
         except PlaywrightTimeoutError:
-            logger.debug("More menu did not appear after click")
+            logger.info("More menu did not appear after click")
             return False
 
     async def _click_incoming_accept(self) -> bool:
