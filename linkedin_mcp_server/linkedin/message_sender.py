@@ -169,7 +169,27 @@ _PROFILE_MESSAGE_TARGET_JS = r"""() => {
         const link = headings[0].closest('a[href]');
         const linked = link ? profileOf(link.getAttribute('href')) : null;
         if (!linked || linked !== profileOf(window.location.href)) {
-            return {status: 'unresolved'};
+            // LOCAL FIX (Dec 19 2026): the redesigned card links the name
+            // to the bare origin (ProfileVerificationTriggerRef), so the
+            // heading can no longer vouch for the card. Pin identity via
+            // the enclosing Topcard container instead: its componentkey,
+            // com.linkedin.sdui.profile.card.ref<fsd>Topcard, embeds the
+            // page subject's id, and every visible compose anchor in the
+            // card must name exactly that id as recipient.
+            let fsd = null;
+            for (let el = section; el && el.getAttribute; el = el.parentElement) {
+                const ck = el.getAttribute('componentkey') || '';
+                const m = /^com\.linkedin\.sdui\.profile\.card\.ref(.+)Topcard$/.exec(ck);
+                if (m) { fsd = m[1]; break; }
+            }
+            const ids = visibleComposeAnchors.map(identityOf);
+            const pinned =
+                fsd !== null &&
+                ids.length > 0 &&
+                ids.every(id => id !== null && id === fsd);
+            if (!pinned) {
+                return {status: 'unresolved'};
+            }
         }
     }
     if (composeAnchors.length === 0) {
