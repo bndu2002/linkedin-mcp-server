@@ -266,6 +266,52 @@ ACTION_SIGNALS_JS = (
     }
   }
 
+  // LOCAL FIX part 3 (Dec 19 2026): the newest top card renders Connect
+  // directly as a bare-origin-href componentkey anchor INSIDE the Topcard
+  // container (verified live; the old signals misread such profiles as
+  // follow_only and found nothing in the More menu because Connect was
+  // never there). Scope strictly to the container whose componentkey is
+  // com.linkedin.sdui.profile.card.ref<fsd_id>Topcard — the page
+  // subject's own card. The sidebar's "People you may know" Connect
+  // BUTTONs for other members live outside it and stay excluded. When
+  // the card holds a compose anchor, its recipient id must equal the
+  // fsd id embedded in the card key (self-consistency pin).
+  if (!hasInvite) {
+    for (const card of document.querySelectorAll('[componentkey]')) {
+      const ck = card.getAttribute('componentkey') || '';
+      const m = /^com\.linkedin\.sdui\.profile\.card\.ref(.+)Topcard$/.exec(ck);
+      if (!m) continue;
+      const fsd = m[1];
+      const compose = card.querySelector('a[href*="/messaging/compose/"]');
+      if (compose) {
+        let composeId = null;
+        try {
+          const u = new URL(compose.getAttribute('href'), location.href);
+          const raw =
+            u.searchParams.get('recipient') ||
+            (u.searchParams.get('profileUrn') || '');
+          composeId = raw.replace('urn:li:fsd_profile:', '').trim() || null;
+        } catch {
+          composeId = null;
+        }
+        if (composeId !== null && composeId !== fsd) continue;
+      }
+      for (const el of card.querySelectorAll(
+        'a[componentkey], button[componentkey]'
+      )) {
+        const key = el.getAttribute('componentkey') || '';
+        if (
+          /^ConnectButtonstate:invitation:urn:li:member:\d+_connect$/.test(key) &&
+          el.getAttribute('aria-disabled') !== 'true'
+        ) {
+          hasInvite = true;
+          break;
+        }
+      }
+      if (hasInvite) break;
+    }
+  }
+
   return {
     hasInvite,
     hasComposeInActionRoot,
