@@ -116,12 +116,38 @@ _PROFILE_MESSAGE_TARGET_JS = r"""() => {
         section.querySelectorAll('a[href*="/messaging/compose/"]')
     ).filter(anchor => visible(anchor) && anchor.closest('section') === section);
     const composeAnchors = visibleComposeAnchors.filter(active);
-    if (
-        headings.length !== 1 ||
-        composeAnchors.length > 1 ||
-        (composeAnchors.length === 1 && visibleComposeAnchors.length !== 1)
-    ) {
+    if (headings.length !== 1) {
         return {status: 'unresolved'};
+    }
+    // LOCAL FIX (Dec 19 2026): the redesigned top card renders several
+    // Message anchors for the same person (responsive duplicate plus
+    // "Message with Premium"), which the old element-count rule read as
+    // ambiguity and refused. Ambiguity is about recipient identity, not
+    // element count: the card is unambiguous when every visible compose
+    // anchor carries one identical, valid recipient id. Sidebar anchors
+    // (other people) never enter: the scan is already scoped to this
+    // section and skips asides.
+    const identityOf = anchor => {
+        const href = anchor.getAttribute('href') || anchor.href || '';
+        if (!validComposeHref(href)) return null;
+        try {
+            const url = new URL(href, window.location.href);
+            const values = [
+                ...url.searchParams.getAll('recipient'),
+                ...url.searchParams.getAll('profileUrn'),
+            ];
+            const text = (values[0] || '').trim();
+            const prefix = 'urn:li:fsd_profile:';
+            return text.startsWith(prefix) ? text.slice(prefix.length) : text;
+        } catch {
+            return null;
+        }
+    };
+    if (visibleComposeAnchors.length > 1) {
+        const identities = visibleComposeAnchors.map(identityOf);
+        if (!identities.every(id => id !== null && id === identities[0])) {
+            return {status: 'unresolved'};
+        }
     }
     // A card that wraps a bare section is accepted only when its heading
     // links to the profile this page shows. Without that, an earlier block
@@ -143,7 +169,27 @@ _PROFILE_MESSAGE_TARGET_JS = r"""() => {
         const link = headings[0].closest('a[href]');
         const linked = link ? profileOf(link.getAttribute('href')) : null;
         if (!linked || linked !== profileOf(window.location.href)) {
-            return {status: 'unresolved'};
+            // LOCAL FIX (Dec 19 2026): the redesigned card links the name
+            // to the bare origin (ProfileVerificationTriggerRef), so the
+            // heading can no longer vouch for the card. Pin identity via
+            // the enclosing Topcard container instead: its componentkey,
+            // com.linkedin.sdui.profile.card.ref<fsd>Topcard, embeds the
+            // page subject's id, and every visible compose anchor in the
+            // card must name exactly that id as recipient.
+            let fsd = null;
+            for (let el = section; el && el.getAttribute; el = el.parentElement) {
+                const ck = el.getAttribute('componentkey') || '';
+                const m = /^com\.linkedin\.sdui\.profile\.card\.ref(.+)Topcard$/.exec(ck);
+                if (m) { fsd = m[1]; break; }
+            }
+            const ids = visibleComposeAnchors.map(identityOf);
+            const pinned =
+                fsd !== null &&
+                ids.length > 0 &&
+                ids.every(id => id !== null && id === fsd);
+            if (!pinned) {
+                return {status: 'unresolved'};
+            }
         }
     }
     if (composeAnchors.length === 0) {
