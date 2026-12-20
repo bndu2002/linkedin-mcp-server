@@ -19,6 +19,7 @@ from linkedin_mcp_server.linkedin.contracts import (
 )
 from linkedin_mcp_server.linkedin.conversations import ConversationReader
 from linkedin_mcp_server.linkedin.feed import FeedReader
+from linkedin_mcp_server.linkedin.invitations import SentInvitationsReader
 from linkedin_mcp_server.linkedin.job_pages import JobPageReader
 from linkedin_mcp_server.linkedin.job_policy import EasyApplyAnswer, JobsTrackerStage
 from linkedin_mcp_server.linkedin.jobs import JobReader
@@ -70,6 +71,7 @@ class LinkedInExtractor:
         self._conversations = ConversationReader(
             session, navigator, content, profile_page
         )
+        self._sent_invitations = SentInvitationsReader(session, navigator, content)
 
     async def get_page_text(self) -> str:
         """Extract innerText from the main content area of the current page."""
@@ -139,6 +141,10 @@ class LinkedInExtractor:
     async def get_sidebar_profiles(self, username: str) -> dict[str, Any]:
         """Extract profile links from sidebar sections on a profile page."""
         return await self._person.get_sidebar_profiles(username)
+
+    async def get_sent_invitations(self) -> dict[str, Any]:
+        """List every pending outgoing invitation from the Sent invitations page."""
+        return await self._sent_invitations.get_sent_invitations()
 
     async def read_company(
         self,

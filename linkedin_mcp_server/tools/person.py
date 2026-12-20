@@ -361,6 +361,49 @@ def register_person_tools(
 
     @mcp.tool(
         timeout=tool_timeout,
+        title="Get Sent Invitations",
+        annotations={"readOnlyHint": True, "openWorldHint": True},
+        tags={"person"},
+    )
+    @tool_errors
+    async def get_sent_invitations(
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """
+        List every pending outgoing connection invitation from LinkedIn's own
+        "Sent invitations" page (My Network → Manage invitations → Sent).
+
+        This is the ground-truth ledger of what the account has actually sent
+        and is still pending: use it to reconcile external bookkeeping against
+        LinkedIn, detect acceptances in bulk (a name disappearing from this
+        list), and catch invites that were believed sent but never were.
+
+        Returns:
+            Dict with url, status and invitations:
+            - status "ok": invitations is the full pending list, each entry
+              {name, profile_path, withdraw_label}.
+            - status "empty": LinkedIn affirmatively shows no pending sent
+              invitations.
+            - status "unrecognized_page": the page could not be read as the
+              sent-invitations list — treat as a read failure, NEVER as an
+              empty ledger.
+            withdraw_control_count and page_text_head are diagnostics.
+        """
+        extractor = await get_ready_extractor(ctx, tool_name="get_sent_invitations")
+        logger.info("Getting sent invitations")
+
+        await ctx.report_progress(
+            progress=0, total=100, message="Reading sent invitations"
+        )
+
+        result = await extractor.get_sent_invitations()
+
+        await ctx.report_progress(progress=100, total=100, message="Complete")
+
+        return result
+
+    @mcp.tool(
+        timeout=tool_timeout,
         title="Get My Profile",
         annotations={"readOnlyHint": True, "openWorldHint": True},
         tags={"person"},
